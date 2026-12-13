@@ -1,36 +1,54 @@
-import Ticket from '../models/Ticket.js';
-import Event from '../models/Event.js';
-import Registration from '../models/Registration.js';
+import prisma from '../config/db.js';
+
+const formatTicket = (ticket) => ({
+  ...ticket,
+  ticketId: ticket.ticketCode,
+});
 
 // @desc    Get current user's digital tickets
 // @route   GET /api/tickets/my
 // @access  Private
 export const getMyTickets = async (req, res, next) => {
   try {
-    const tickets = await Ticket.find({ user: req.user.id })
-      .populate('event')
-      .populate('registration')
-      .sort({ createdAt: -1 });
+    const tickets = await prisma.ticket.findMany({
+      where: { userId: req.user.id },
+      include: {
+        event: true,
+        registration: true,
+        user: {
+          select: { id: true, name: true, email: true, gender: true, avatarId: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
 
     res.json({
       success: true,
       count: tickets.length,
-      data: tickets,
+      data: tickets.map(formatTicket),
     });
   } catch (err) {
     next(err);
   }
 };
 
-// @desc    Get ticket by ID
+// @desc    Get ticket by ID or ticketCode
 // @route   GET /api/tickets/:id
 // @access  Private
 export const getTicketById = async (req, res, next) => {
   try {
-    const ticket = await Ticket.findById(req.params.id)
-      .populate('event')
-      .populate('registration')
-      .populate('user', 'name email phone gender avatarId');
+    const ticket = await prisma.ticket.findFirst({
+      where: {
+        OR: [{ id: req.params.id }, { ticketCode: req.params.id }],
+      },
+      include: {
+        event: true,
+        registration: true,
+        user: {
+          select: { id: true, name: true, email: true, phone: true, gender: true, avatarId: true },
+        },
+      },
+    });
 
     if (!ticket) {
       return res.status(404).json({
@@ -39,10 +57,9 @@ export const getTicketById = async (req, res, next) => {
       });
     }
 
-    // Only ticket owner, organizer of the event, or admin can view
     if (
-      ticket.user._id.toString() !== req.user.id &&
-      ticket.event.organizer.toString() !== req.user.id &&
+      ticket.userId !== req.user.id &&
+      ticket.event.organizerId !== req.user.id &&
       req.user.role !== 'ADMIN'
     ) {
       return res.status(403).json({
@@ -53,7 +70,7 @@ export const getTicketById = async (req, res, next) => {
 
     res.json({
       success: true,
-      data: ticket,
+      data: formatTicket(ticket),
     });
   } catch (err) {
     next(err);

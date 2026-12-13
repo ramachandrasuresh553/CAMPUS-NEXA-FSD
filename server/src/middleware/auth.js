@@ -1,5 +1,5 @@
 import jwt from 'jsonwebtoken';
-import User from '../models/User.js';
+import prisma from '../config/db.js';
 import { ROLES } from '../config/constants.js';
 
 export const protect = async (req, res, next) => {
@@ -26,7 +26,24 @@ export const protect = async (req, res, next) => {
       token,
       process.env.JWT_SECRET || 'campusnexa_secret_jwt_key_bmsce_2026'
     );
-    req.user = await User.findById(decoded.id);
+    req.user = await prisma.user.findUnique({
+      where: { id: decoded.id },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        phone: true,
+        usn: true,
+        department: true,
+        semester: true,
+        collegeName: true,
+        gender: true,
+        avatarId: true,
+        isVerified: true,
+        verificationStatus: true,
+      },
+    });
     if (!req.user) {
       return res.status(401).json({
         success: false,

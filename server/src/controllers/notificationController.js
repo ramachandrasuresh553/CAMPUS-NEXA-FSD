@@ -1,17 +1,21 @@
-import Notification from '../models/Notification.js';
+import prisma from '../config/db.js';
 
 // @desc    Get my notifications
 // @route   GET /api/notifications
 // @access  Private
 export const getMyNotifications = async (req, res, next) => {
   try {
-    const notifications = await Notification.find({ user: req.user.id })
-      .sort({ createdAt: -1 })
-      .limit(30);
+    const notifications = await prisma.notification.findMany({
+      where: { userId: req.user.id },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+    });
 
-    const unreadCount = await Notification.countDocuments({
-      user: req.user.id,
-      read: false,
+    const unreadCount = await prisma.notification.count({
+      where: {
+        userId: req.user.id,
+        read: false,
+      },
     });
 
     res.json({
@@ -31,9 +35,15 @@ export const markNotificationsRead = async (req, res, next) => {
   try {
     const { notificationId } = req.body;
     if (notificationId) {
-      await Notification.findByIdAndUpdate(notificationId, { read: true });
+      await prisma.notification.update({
+        where: { id: notificationId },
+        data: { read: true },
+      });
     } else {
-      await Notification.updateMany({ user: req.user.id }, { read: true });
+      await prisma.notification.updateMany({
+        where: { userId: req.user.id },
+        data: { read: true },
+      });
     }
 
     res.json({

@@ -1,17 +1,26 @@
-import Certificate from '../models/Certificate.js';
-import Event from '../models/Event.js';
-import User from '../models/User.js';
-import Attendance from '../models/Attendance.js';
-import Notification from '../models/Notification.js';
+import prisma from '../config/db.js';
 
 // @desc    Get current student's certificates
 // @route   GET /api/certificates/my
 // @access  Private
 export const getMyCertificates = async (req, res, next) => {
   try {
-    const certificates = await Certificate.find({ user: req.user.id })
-      .populate('event', 'title category startDate endDate department')
-      .sort({ issuedDate: -1 });
+    const certificates = await prisma.certificate.findMany({
+      where: { userId: req.user.id },
+      include: {
+        event: {
+          select: {
+            id: true,
+            title: true,
+            category: true,
+            startDate: true,
+            endDate: true,
+            department: true,
+          },
+        },
+      },
+      orderBy: { issuedDate: 'desc' },
+    });
 
     res.json({
       success: true,
@@ -28,9 +37,21 @@ export const getMyCertificates = async (req, res, next) => {
 // @access  Public
 export const verifyCertificate = async (req, res, next) => {
   try {
-    const certificate = await Certificate.findOne({
-      certificateId: req.params.certId.toUpperCase(),
-    }).populate('event', 'title category startDate endDate department');
+    const certificate = await prisma.certificate.findUnique({
+      where: { certificateId: req.params.certId.toUpperCase() },
+      include: {
+        event: {
+          select: {
+            id: true,
+            title: true,
+            category: true,
+            startDate: true,
+            endDate: true,
+            department: true,
+          },
+        },
+      },
+    });
 
     if (!certificate) {
       return res.status(404).json({
@@ -44,6 +65,7 @@ export const verifyCertificate = async (req, res, next) => {
       success: true,
       valid: certificate.status === 'VALID',
       certificate: {
+        id: certificate.id,
         certificateId: certificate.certificateId,
         recipientName: certificate.recipientName,
         eventName: certificate.eventName,
@@ -66,57 +88,68 @@ export const verifyCertificate = async (req, res, next) => {
 export const issueCertificates = async (req, res, next) => {
   try {
     const { eventId, type, userIds } = req.body;
-    const event = await Event.findById(eventId);
+    const event = await prisma.event.findUnique({ where: { id: eventId } });
 
     if (!event) {
       return res.status(404).json({ success: false, message: 'Event not found' });
     }
 
-    if (event.organizer.toString() !== req.user.id && req.user.role !== 'ADMIN') {
+    if (event.organizerId !== req.user.id && req.user.role !== 'ADMIN') {
       return res.status(403).json({ success: false, message: 'Not authorized to issue certificates for this event.' });
     }
 
     let recipients = [];
     if (userIds && userIds.length > 0) {
-      recipients = await User.find({ _id: { $in: userIds } });
+      recipients = await prisma.user.findMany({
+        where: { id: { in: userIds } },
+      });
     } else {
-      // Default: issue to all attendees marked PRESENT
-      const attendances = await Attendance.find({ event: eventId, status: 'PRESENT' }).populate('user');
-      recipients = attendances.map(a => a.user);
+      const attendances = await prisma.attendance.findMany({
+        where: { eventId, status: 'PRESENT' },
+        include: { user: true },
+      });
+      recipients = attendances.map((a) => a.user);
     }
 
     const issuedCertificates = [];
+    const certType = type || 'PARTICIPATION';
 
     for (const recipient of recipients) {
-      const existing = await Certificate.findOne({ event: eventId, user: recipient._id, type: type || 'PARTICIPATION' });
+      const existing = await prisma.certificate.findFirst({
+        where: { eventId, userId: recipient.id, type: certType },
+      });
       if (existing) continue;
 
       const certId = `BMSCE-${event.department || 'CAMPUS'}-${Date.now().toString().slice(-4)}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
 
-      const cert = await Certificate.create({
-        certificateId: certId,
-        event: event._id,
-        user: recipient._id,
-        type: type || 'PARTICIPATION',
-        recipientName: recipient.name,
-        collegeName: 'BMS College of Engineering',
-        eventName: event.title,
-        issuedDate: new Date(),
-        signatories: [
-          { name: 'Dr. Principal', designation: 'Principal, BMSCE' },
-          { name: req.user.name, designation: 'Faculty Coordinator / Convener' },
-        ],
-        verificationUrl: `/verify-certificate?id=${certId}`,
+      const cert = await prisma.certificate.create({
+        data: {
+          certificateId: certId,
+          eventId: event.id,
+          userId: recipient.id,
+          type: certType,
+          recipientName: recipient.name,
+          collegeName: 'BMS College of Engineering',
+          eventName: event.title,
+          issuedDate: new Date(),
+          signatories: [
+            { name: 'Dr. Principal', designation: 'Principal, BMSCE' },
+            { name: req.user.name, designation: 'Faculty Coordinator / Convener' },
+          ],
+          verificationUrl: `/verify-certificate?id=${certId}`,
+        },
       });
 
       issuedCertificates.push(cert);
 
-      await Notification.create({
-        user: recipient._id,
-        title: 'New Certificate Issued! 📜',
-        message: `Your ${type || 'Participation'} certificate for "${event.title}" is now available in your dashboard.`,
-        type: 'CERTIFICATE',
-        link: '/student/certificates',
+      await prisma.notification.create({
+        data: {
+          userId: recipient.id,
+          title: 'New Certificate Issued! 📜',
+          message: `Your ${certType} certificate for "${event.title}" is now available in your dashboard.`,
+          type: 'CERTIFICATE',
+          link: '/student/certificates',
+        },
       });
     }
 

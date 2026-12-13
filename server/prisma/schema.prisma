@@ -1,0 +1,365 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                 String   @id @default(cuid()) @db.VarChar(191)
+  name               String   @db.VarChar(191)
+  email              String   @unique @db.VarChar(191)
+  password           String   @db.VarChar(191)
+  role               String   @default("BMSCE_STUDENT") @db.VarChar(50)
+  phone              String?  @db.VarChar(50)
+  usn                String?  @unique @db.VarChar(191)
+  department         String?  @db.VarChar(100)
+  semester           Int?
+  collegeName        String?  @db.VarChar(191)
+  gender             String   @default("MALE") @db.VarChar(20)
+  avatarId           String   @default("male-1") @db.VarChar(50)
+  isVerified         Boolean  @default(false)
+  verificationStatus String   @default("PENDING") @db.VarChar(30)
+  collegeIdProof     String?  @db.Text
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @default(now()) @updatedAt
+
+  studentProfile     StudentProfile?
+  facultyProfile     FacultyProfile?
+  organizedEvents    Event[]           @relation("EventOrganizer")
+  approvedEvents     Event[]           @relation("EventApprover")
+  ledClubs           Club[]
+  registrations      Registration[]
+  payments           Payment[]
+  tickets            Ticket[]          @relation("TicketOwner")
+  checkedInTickets   Ticket[]          @relation("TicketCheckedInBy")
+  attendances        Attendance[]      @relation("AttendanceUser")
+  scannedAttendances Attendance[]      @relation("AttendanceScanner")
+  certificates       Certificate[]
+  feedbacks          Feedback[]
+  notifications      Notification[]
+  points             Points[]
+  ledTeams           Team[]
+  auditLogs          AuditLog[]
+  announcements      Announcement[]
+}
+
+model StudentProfile {
+  id           String   @id @default(cuid()) @db.VarChar(191)
+  userId       String   @unique @db.VarChar(191)
+  usn          String?  @unique @db.VarChar(191)
+  collegeName  String   @default("BMS College of Engineering") @db.VarChar(191)
+  department   String   @default("General") @db.VarChar(100)
+  semester     Int      @default(5)
+  academicYear String   @default("2025-2026") @db.VarChar(30)
+  totalPoints  Int      @default(0)
+  badges       Json?
+  bio          String?  @db.Text
+  skills       Json?
+  interests    Json?
+  streak       Int      @default(1)
+  updatedAt    DateTime @default(now()) @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model FacultyProfile {
+  id             String   @id @default(cuid()) @db.VarChar(191)
+  userId         String   @unique @db.VarChar(191)
+  facultyId      String?  @unique @db.VarChar(191)
+  department     String   @default("General") @db.VarChar(100)
+  designation    String   @default("Assistant Professor") @db.VarChar(150)
+  specialization Json?
+  isCoordinator  Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Club {
+  id                  String   @id @default(cuid()) @db.VarChar(191)
+  name                String   @unique @db.VarChar(191)
+  category            String   @default("Technical") @db.VarChar(100)
+  description         String   @db.Text
+  logo                String?  @db.Text
+  banner              String?  @db.Text
+  leadCoordinatorId   String?  @db.VarChar(191)
+  leadCoordinatorName String?  @db.VarChar(191)
+  facultyAdvisor      String?  @db.VarChar(191)
+  membersCount        Int      @default(0)
+  eventsCount         Int      @default(0)
+  socialLinks         Json?
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+
+  leadCoordinator User?   @relation(fields: [leadCoordinatorId], references: [id], onDelete: SetNull)
+  events          Event[]
+}
+
+model Event {
+  id                    String    @id @default(cuid()) @db.VarChar(191)
+  title                 String    @db.VarChar(191)
+  tagline               String?   @db.VarChar(255)
+  description           String    @db.Text
+  category              String    @db.VarChar(100)
+  department            String    @default("General") @db.VarChar(100)
+  organizerId           String?   @db.VarChar(191)
+  organizerName         String?   @db.VarChar(191)
+  clubId                String?   @db.VarChar(191)
+  clubName              String?   @db.VarChar(191)
+  poster                String?   @db.Text
+  bannerUrl             String?   @db.Text
+  eventDate             DateTime?
+  startDate             DateTime?
+  endDate               DateTime?
+  startTime             String    @default("09:00 AM") @db.VarChar(50)
+  endTime               String    @default("05:00 PM") @db.VarChar(50)
+  venue                 String    @default("BMSCE Campus") @db.VarChar(255)
+  mode                  String    @default("OFFLINE") @db.VarChar(30)
+  onlineLink            String?   @db.Text
+  eventType             String    @default("OPEN_INTERCOLLEGE") @db.VarChar(50)
+  festivalName          String?   @db.VarChar(191)
+  participationType     String    @default("INDIVIDUAL") @db.VarChar(30)
+  minTeamSize           Int       @default(1)
+  maxTeamSize           Int       @default(1)
+  maxRegistrations      Int       @default(100)
+  currentRegistrations  Int       @default(0)
+  registrationStartDate DateTime  @default(now())
+  registrationDeadline  DateTime?
+  allowWaitlist         Boolean   @default(true)
+  eligibility           String    @default("Open to all students") @db.VarChar(255)
+  isFree                Boolean   @default(true)
+  isPaid                Boolean   @default(false)
+  feeType               String    @default("FREE") @db.VarChar(30)
+  registrationFee       Float     @default(0)
+  earlyBirdFee          Float     @default(0)
+  earlyBirdDeadline     DateTime?
+  pointsReward          Int       @default(20)
+  hasCertificate        Boolean   @default(true)
+  prizes                Json?
+  approvalStatus        String    @default("APPROVED") @db.VarChar(30)
+  approvedById          String?   @db.VarChar(191)
+  approvalDate          DateTime?
+  rejectionReason       String?   @db.Text
+  status                String    @default("UPCOMING") @db.VarChar(30)
+  rules                 Json?
+  contactDetails        Json?
+  featured              Boolean   @default(false)
+  viewsCount            Int       @default(0)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @default(now()) @updatedAt
+
+  organizer     User?          @relation("EventOrganizer", fields: [organizerId], references: [id], onDelete: SetNull)
+  approvedBy    User?          @relation("EventApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  club          Club?          @relation(fields: [clubId], references: [id], onDelete: SetNull)
+  registrations Registration[]
+  payments      Payment[]
+  tickets       Ticket[]
+  attendances   Attendance[]
+  certificates  Certificate[]
+  feedbacks     Feedback[]
+  teams         Team[]
+  points        Points[]
+
+  @@index([category])
+  @@index([department])
+  @@index([approvalStatus])
+}
+
+model Team {
+  id        String   @id @default(cuid()) @db.VarChar(191)
+  eventId   String   @db.VarChar(191)
+  name      String   @db.VarChar(191)
+  code      String   @db.VarChar(191)
+  leaderId  String   @db.VarChar(191)
+  members   Json?
+  status    String   @default("OPEN") @db.VarChar(30)
+  createdAt DateTime @default(now())
+
+  event         Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  leader        User           @relation(fields: [leaderId], references: [id], onDelete: Cascade)
+  registrations Registration[]
+
+  @@unique([eventId, code])
+}
+
+model Registration {
+  id                 String   @id @default(cuid()) @db.VarChar(191)
+  eventId            String   @db.VarChar(191)
+  userId             String   @db.VarChar(191)
+  registrationNumber String   @unique @db.VarChar(191)
+  registrationType   String   @default("INDIVIDUAL") @db.VarChar(30)
+  teamId             String?  @db.VarChar(191)
+  isTeamLeader       Boolean  @default(false)
+  status             String   @default("CONFIRMED") @db.VarChar(30)
+  paymentStatus      String   @default("NOT_REQUIRED") @db.VarChar(30)
+  amountPaid         Float    @default(0)
+  registeredAt       DateTime @default(now())
+  customAnswers      Json?
+
+  event       Event        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  team        Team?        @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  payments    Payment[]
+  tickets     Ticket[]
+  attendances Attendance[]
+
+  @@unique([eventId, userId])
+}
+
+model Payment {
+  id               String    @id @default(cuid()) @db.VarChar(191)
+  transactionId    String    @unique @db.VarChar(191)
+  eventId          String    @db.VarChar(191)
+  userId           String    @db.VarChar(191)
+  registrationId   String?   @db.VarChar(191)
+  amount           Float
+  currency         String    @default("INR") @db.VarChar(10)
+  paymentGateway   String    @default("RAZORPAY") @db.VarChar(50)
+  gatewayOrderId   String?   @db.VarChar(191)
+  gatewayPaymentId String?   @db.VarChar(191)
+  gatewaySignature String?   @db.VarChar(255)
+  status           String    @default("PENDING") @db.VarChar(30)
+  receiptUrl       String?   @db.Text
+  paidAt           DateTime?
+  createdAt        DateTime  @default(now())
+
+  event        Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  registration Registration? @relation(fields: [registrationId], references: [id], onDelete: SetNull)
+}
+
+model Ticket {
+  id             String    @id @default(cuid()) @db.VarChar(191)
+  ticketCode     String    @unique @db.VarChar(191)
+  eventId        String    @db.VarChar(191)
+  userId         String    @db.VarChar(191)
+  registrationId String    @db.VarChar(191)
+  qrToken        String    @unique @db.VarChar(191)
+  qrCodeDataUrl  String    @db.Text
+  status         String    @default("ACTIVE") @db.VarChar(30)
+  checkedInAt    DateTime?
+  checkedInById  String?   @db.VarChar(191)
+  seatNumber     String    @default("") @db.VarChar(50)
+  createdAt      DateTime  @default(now())
+
+  event        Event        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user         User         @relation("TicketOwner", fields: [userId], references: [id], onDelete: Cascade)
+  checkedInBy  User?        @relation("TicketCheckedInBy", fields: [checkedInById], references: [id], onDelete: SetNull)
+  registration Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  attendances  Attendance[]
+}
+
+model Attendance {
+  id                 String   @id @default(cuid()) @db.VarChar(191)
+  eventId            String   @db.VarChar(191)
+  userId             String   @db.VarChar(191)
+  ticketId           String?  @db.VarChar(191)
+  registrationId     String?  @db.VarChar(191)
+  scannedById        String   @db.VarChar(191)
+  scannedAt          DateTime @default(now())
+  verificationMethod String   @default("QR_SCAN") @db.VarChar(30)
+  status             String   @default("PRESENT") @db.VarChar(30)
+  remarks            String   @default("") @db.VarChar(255)
+
+  event        Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user         User          @relation("AttendanceUser", fields: [userId], references: [id], onDelete: Cascade)
+  ticket       Ticket?       @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  registration Registration? @relation(fields: [registrationId], references: [id], onDelete: SetNull)
+  scannedBy    User          @relation("AttendanceScanner", fields: [scannedById], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+}
+
+model Certificate {
+  id              String   @id @default(cuid()) @db.VarChar(191)
+  certificateId   String   @unique @db.VarChar(191)
+  eventId         String   @db.VarChar(191)
+  userId          String   @db.VarChar(191)
+  type            String   @default("PARTICIPATION") @db.VarChar(50)
+  recipientName   String   @db.VarChar(191)
+  collegeName     String   @default("BMS College of Engineering") @db.VarChar(191)
+  eventName       String   @db.VarChar(191)
+  issuedDate      DateTime @default(now())
+  signatories     Json?
+  status          String   @default("VALID") @db.VarChar(30)
+  pdfUrl          String?  @db.Text
+  verificationUrl String?  @db.Text
+  qrCodeUrl       String?  @db.Text
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Feedback {
+  id                 String   @id @default(cuid()) @db.VarChar(191)
+  eventId            String   @db.VarChar(191)
+  userId             String   @db.VarChar(191)
+  rating             Int
+  organizationRating Int      @default(5)
+  contentRating      Int      @default(5)
+  comments           String?  @db.Text
+  suggestions        String?  @db.Text
+  pointsAwarded      Boolean  @default(true)
+  submittedAt        DateTime @default(now())
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+}
+
+model Notification {
+  id        String   @id @default(cuid()) @db.VarChar(191)
+  userId    String   @db.VarChar(191)
+  title     String   @db.VarChar(191)
+  message   String   @db.Text
+  type      String   @default("INFO") @db.VarChar(30)
+  read      Boolean  @default(false)
+  link      String   @default("") @db.VarChar(255)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Points {
+  id           String   @id @default(cuid()) @db.VarChar(191)
+  userId       String   @db.VarChar(191)
+  eventId      String?  @db.VarChar(191)
+  points       Int
+  action       String   @db.VarChar(100)
+  description  String   @db.Text
+  balanceAfter Int?
+  awardedAt    DateTime @default(now())
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event Event? @relation(fields: [eventId], references: [id], onDelete: SetNull)
+}
+
+model Announcement {
+  id             String   @id @default(cuid()) @db.VarChar(191)
+  title          String   @db.VarChar(191)
+  content        String   @db.Text
+  priority       String   @default("NORMAL") @db.VarChar(30)
+  targetAudience String   @default("ALL") @db.VarChar(50)
+  isActive       Boolean  @default(true)
+  createdByUserId String? @db.VarChar(191)
+  createdAt      DateTime @default(now())
+
+  createdByUser User? @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+}
+
+model AuditLog {
+  id           String   @id @default(cuid()) @db.VarChar(191)
+  userId       String?  @db.VarChar(191)
+  action       String   @db.VarChar(100)
+  resourceType String   @db.VarChar(100)
+  resourceId   String?  @db.VarChar(191)
+  details      Json?
+  ipAddress    String?  @db.VarChar(100)
+  timestamp    DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+}

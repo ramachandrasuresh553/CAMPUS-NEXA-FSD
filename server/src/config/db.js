@@ -1,33 +1,58 @@
-import mongoose from 'mongoose';
+import { PrismaClient } from '@prisma/client';
 import dotenv from 'dotenv';
-dotenv.config();
+import path from 'path';
+import { fileURLToPath } from 'url';
 
-export const connectDB = async () => {
-  const uri = process.env.MONGODB_URI;
-  
-  if (uri) {
-    try {
-      await mongoose.connect(uri, { serverSelectionTimeoutMS: 3000 });
-      console.log(`[MongoDB Connected] Host: ${mongoose.connection.host}`);
-      const { seedData } = await import('../seeds/seed.js');
-      await seedData();
-      return;
-    } catch (err) {
-      console.warn(`[Warning] Could not connect to remote MongoDB: ${err.message}`);
-    }
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const envPath = path.resolve(__dirname, '../../.env');
+
+// Always load server/.env regardless of the caller's working directory
+dotenv.config({ path: envPath });
+
+const getDatabaseMeta = () => {
+  const rawUrl = process.env.DATABASE_URL;
+  if (!rawUrl) {
+    return { databaseName: 'campus_nexa_fsd', port: '3306' };
   }
-
-  // Attempt local MongoDB on standard port 27017
   try {
-    await mongoose.connect('mongodb://127.0.0.1:27017/campusnexa', {
-      serverSelectionTimeoutMS: 1500
-    });
-    console.log(`[Local MongoDB Connected] Host: ${mongoose.connection.host}`);
-    const { seedData } = await import('../seeds/seed.js');
-    await seedData();
-    return;
-  } catch (err) {
-    console.log('[Notice] Local MongoDB daemon not active on port 27017.');
-    console.log('[CampusNexa Engine] Running in high-performance in-memory simulation mode.');
+    const parsed = new URL(rawUrl);
+    return {
+      databaseName: parsed.pathname.replace(/^\//, '') || 'campus_nexa_fsd',
+      port: parsed.port || '3306',
+    };
+  } catch {
+    return { databaseName: 'campus_nexa_fsd', port: '3306' };
   }
 };
+
+const globalForPrisma = globalThis;
+
+export const prisma =
+  globalForPrisma.__campusNexaPrisma ||
+  new PrismaClient({
+    log: process.env.NODE_ENV === 'development' ? ['error', 'warn'] : ['error'],
+  });
+
+if (process.env.NODE_ENV !== 'production') {
+  globalForPrisma.__campusNexaPrisma = prisma;
+}
+
+export const connectDB = async () => {
+  if (!process.env.DATABASE_URL) {
+    console.error(`[MySQL Configuration Error] DATABASE_URL is not defined. Checked ${envPath}`);
+    process.exit(1);
+  }
+
+  const { databaseName, port } = getDatabaseMeta();
+
+  try {
+    await prisma.$connect();
+    console.log(`[MySQL] Connected to ${databaseName} database on port ${port}`);
+  } catch (err) {
+    console.error('[MySQL Connection Error] Failed to connect to MySQL via Prisma:', err);
+    process.exit(1);
+  }
+};
+
+export default prisma;

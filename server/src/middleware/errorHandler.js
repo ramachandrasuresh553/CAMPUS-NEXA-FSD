@@ -4,17 +4,25 @@ export const errorHandler = (err, req, res, next) => {
   let statusCode = res.statusCode === 200 ? 500 : res.statusCode;
   let message = err.message || 'Internal Server Error';
 
-  // Mongoose duplicate key error
-  if (err.code === 11000) {
+  // Prisma unique constraint violation
+  if (err.code === 'P2002') {
     statusCode = 400;
-    const field = Object.keys(err.keyValue)[0];
-    message = `Duplicate field value entered for ${field}. Please use another value.`;
+    const target = Array.isArray(err.meta?.target)
+      ? err.meta.target.join(', ')
+      : err.meta?.target || 'unique field';
+    message = `Duplicate value entered for ${target}. Please use another value.`;
   }
 
-  // Mongoose validation error
-  if (err.name === 'ValidationError') {
+  // Prisma record not found
+  if (err.code === 'P2025') {
+    statusCode = 404;
+    message = 'Requested record was not found.';
+  }
+
+  // Prisma foreign key / invalid input validation
+  if (err.code === 'P2003' || err.name === 'PrismaClientValidationError') {
     statusCode = 400;
-    message = Object.values(err.errors).map(val => val.message).join(', ');
+    message = 'Invalid or missing relational data provided.';
   }
 
   res.status(statusCode).json({

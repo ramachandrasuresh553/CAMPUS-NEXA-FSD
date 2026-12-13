@@ -1,43 +1,34 @@
-import mongoose from 'mongoose';
-import dotenv from 'dotenv';
-import path from 'path';
 import { fileURLToPath } from 'url';
-import User from '../models/User.js';
+import path from 'path';
+import prisma from '../config/db.js';
 import { normalizeGender, resolveAvatarId } from '../config/constants.js';
 
-dotenv.config();
-
 /**
- * Scrubs legacy stored photo fields (`avatar`, `avatarUrl`, `profilePic`) from all
- * User records and assigns a valid `gender` + `avatarId` (`female-1`..`female-6` or
- * `male-1`..`male-6`).
+ * Ensures every User record in MySQL has a valid `gender` ("FEMALE" | "MALE")
+ * and `avatarId` (`female-1`..`female-6` or `male-1`..`male-6`, defaulting to
+ * `female-1` if `gender === "FEMALE"` and `male-1` otherwise).
  */
 export const migrateUserAvatars = async () => {
-  const docs = await User.collection.find({}).toArray();
+  const users = await prisma.user.findMany({
+    select: { id: true, gender: true, avatarId: true },
+  });
+
   let updatedCount = 0;
 
-  for (const doc of docs) {
-    const gender = normalizeGender(doc.gender);
-    const avatarId = resolveAvatarId(doc.avatarId, gender);
-    const hasLegacyFields =
-      doc.avatar !== undefined ||
-      doc.avatarUrl !== undefined ||
-      doc.profilePic !== undefined;
-    const needsAvatarUpdate = doc.gender !== gender || doc.avatarId !== avatarId;
+  for (const user of users) {
+    const gender = normalizeGender(user.gender);
+    const avatarId = resolveAvatarId(user.avatarId, gender);
 
-    if (hasLegacyFields || needsAvatarUpdate) {
-      await User.collection.updateOne(
-        { _id: doc._id },
-        {
-          $set: { gender, avatarId },
-          $unset: { avatar: '', avatarUrl: '', profilePic: '' },
-        }
-      );
+    if (user.gender !== gender || user.avatarId !== avatarId) {
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { gender, avatarId },
+      });
       updatedCount += 1;
     }
   }
 
-  return { totalUsers: docs.length, updatedCount };
+  return { totalUsers: users.length, updatedCount };
 };
 
 const isDirectExecution =
@@ -45,19 +36,17 @@ const isDirectExecution =
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isDirectExecution) {
-  const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/campusnexa';
-  mongoose
-    .connect(uri, { serverSelectionTimeoutMS: 3000 })
-    .then(async () => {
-      const result = await migrateUserAvatars();
+  migrateUserAvatars()
+    .then(async (result) => {
       console.log(
-        `[Avatar Migration] Checked ${result.totalUsers} users, migrated ${result.updatedCount} records.`
+        `[Avatar Migration] Checked ${result.totalUsers} MySQL users, updated ${result.updatedCount} records.`
       );
-      await mongoose.disconnect();
+      await prisma.$disconnect();
       process.exit(0);
     })
-    .catch((err) => {
-      console.error('[Avatar Migration] Could not connect to MongoDB:', err.message);
+    .catch(async (err) => {
+      console.error('[Avatar Migration Error]:', err);
+      await prisma.$disconnect();
       process.exit(1);
     });
 }

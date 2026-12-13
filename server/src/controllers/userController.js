@@ -1,6 +1,4 @@
-import User from '../models/User.js';
-import StudentProfile from '../models/StudentProfile.js';
-import FacultyProfile from '../models/FacultyProfile.js';
+import prisma from '../config/db.js';
 import {
   ROLES,
   VALID_AVATAR_IDS,
@@ -13,7 +11,11 @@ import {
 // @access  Private
 export const updateProfile = async (req, res, next) => {
   try {
-    const user = await User.findById(req.user.id || req.user._id);
+    const userId = req.user.id;
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+    });
+
     if (!user) {
       return res.status(404).json({
         success: false,
@@ -30,50 +32,62 @@ export const updateProfile = async (req, res, next) => {
       });
     }
 
-    const nextGender = gender !== undefined
-      ? normalizeGender(gender)
-      : avatarId
-        ? (avatarId.startsWith('female-') ? 'FEMALE' : 'MALE')
-        : normalizeGender(user.gender);
+    const nextGender =
+      gender !== undefined
+        ? normalizeGender(gender)
+        : avatarId
+          ? avatarId.startsWith('female-')
+            ? 'FEMALE'
+            : 'MALE'
+          : normalizeGender(user.gender);
 
-    const nextAvatarId = avatarId !== undefined
-      ? avatarId
-      : gender !== undefined && normalizeGender(user.gender) !== nextGender
-        ? resolveAvatarId(null, nextGender)
-        : resolveAvatarId(user.avatarId, nextGender);
+    const nextAvatarId =
+      avatarId !== undefined
+        ? avatarId
+        : gender !== undefined && normalizeGender(user.gender) !== nextGender
+          ? resolveAvatarId(null, nextGender)
+          : resolveAvatarId(user.avatarId, nextGender);
 
-    if (name !== undefined && String(name).trim()) {
-      user.name = String(name).trim();
-    }
-    if (phone !== undefined) {
-      user.phone = String(phone).trim();
-    }
-    user.gender = nextGender;
-    user.avatarId = nextAvatarId;
-
-    await user.save();
-
-    // Ensure any legacy stored photo fields are scrubbed from the MongoDB document
-    await User.collection.updateOne(
-      { _id: user._id },
-      { $unset: { avatar: '', avatarUrl: '', profilePic: '' } }
-    );
+    const updatedUser = await prisma.user.update({
+      where: { id: userId },
+      data: {
+        name: name !== undefined && String(name).trim() ? String(name).trim() : user.name,
+        phone: phone !== undefined ? String(phone).trim() : user.phone,
+        gender: nextGender,
+        avatarId: nextAvatarId,
+        department: department !== undefined ? department : user.department,
+        semester: semester !== undefined ? Number(semester) : user.semester,
+        collegeName: collegeName !== undefined ? collegeName : user.collegeName,
+      },
+    });
 
     let profile = null;
     if (user.role === ROLES.BMSCE_STUDENT || user.role === ROLES.EXTERNAL_STUDENT) {
-      profile = await StudentProfile.findOne({ user: user._id });
-      if (profile) {
-        if (department !== undefined) profile.department = department;
-        if (semester !== undefined) profile.semester = Number(semester);
-        if (collegeName !== undefined) profile.collegeName = collegeName;
-        await profile.save();
+      const existingProfile = await prisma.studentProfile.findUnique({
+        where: { userId },
+      });
+      if (existingProfile) {
+        profile = await prisma.studentProfile.update({
+          where: { userId },
+          data: {
+            department: department !== undefined ? department : existingProfile.department,
+            semester: semester !== undefined ? Number(semester) : existingProfile.semester,
+            collegeName: collegeName !== undefined ? collegeName : existingProfile.collegeName,
+          },
+        });
       }
     } else if (user.role === ROLES.BMSCE_FACULTY || user.role === ROLES.FACULTY_COORDINATOR) {
-      profile = await FacultyProfile.findOne({ user: user._id });
-      if (profile) {
-        if (department !== undefined) profile.department = department;
-        if (designation !== undefined) profile.designation = designation;
-        await profile.save();
+      const existingFaculty = await prisma.facultyProfile.findUnique({
+        where: { userId },
+      });
+      if (existingFaculty) {
+        profile = await prisma.facultyProfile.update({
+          where: { userId },
+          data: {
+            department: department !== undefined ? department : existingFaculty.department,
+            designation: designation !== undefined ? designation : existingFaculty.designation,
+          },
+        });
       }
     }
 
@@ -81,15 +95,19 @@ export const updateProfile = async (req, res, next) => {
       success: true,
       message: 'Profile updated successfully.',
       user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        phone: user.phone,
-        gender: user.gender,
-        avatarId: user.avatarId,
-        verificationStatus: user.verificationStatus,
-        isVerified: user.isVerified,
+        id: updatedUser.id,
+        name: updatedUser.name,
+        email: updatedUser.email,
+        role: updatedUser.role,
+        phone: updatedUser.phone,
+        usn: updatedUser.usn,
+        department: updatedUser.department,
+        semester: updatedUser.semester,
+        collegeName: updatedUser.collegeName,
+        gender: updatedUser.gender,
+        avatarId: updatedUser.avatarId,
+        verificationStatus: updatedUser.verificationStatus,
+        isVerified: updatedUser.isVerified,
         profile,
       },
     });

@@ -1,5 +1,4 @@
-import Club from '../models/Club.js';
-import Event from '../models/Event.js';
+import prisma from '../config/db.js';
 
 // @desc    Get all clubs
 // @route   GET /api/clubs
@@ -7,12 +6,15 @@ import Event from '../models/Event.js';
 export const getClubs = async (req, res, next) => {
   try {
     const { category } = req.query;
-    let query = { isActive: true };
+    const where = { isActive: true };
     if (category && category !== 'All') {
-      query.category = category;
+      where.category = category;
     }
 
-    const clubs = await Club.find(query).sort({ membersCount: -1 });
+    const clubs = await prisma.club.findMany({
+      where,
+      orderBy: { membersCount: 'desc' },
+    });
 
     res.json({
       success: true,
@@ -29,12 +31,17 @@ export const getClubs = async (req, res, next) => {
 // @access  Public
 export const getClubById = async (req, res, next) => {
   try {
-    const club = await Club.findById(req.params.id);
+    const club = await prisma.club.findUnique({
+      where: { id: req.params.id },
+    });
     if (!club) {
       return res.status(404).json({ success: false, message: 'Club not found' });
     }
 
-    const events = await Event.find({ clubName: club.name }).sort({ startDate: 1 });
+    const events = await prisma.event.findMany({
+      where: { clubName: club.name },
+      orderBy: { startDate: 'asc' },
+    });
 
     res.json({
       success: true,
@@ -51,18 +58,22 @@ export const getClubById = async (req, res, next) => {
 // @access  Private
 export const joinClub = async (req, res, next) => {
   try {
-    const club = await Club.findById(req.params.id);
+    const club = await prisma.club.findUnique({
+      where: { id: req.params.id },
+    });
     if (!club) {
       return res.status(404).json({ success: false, message: 'Club not found' });
     }
 
-    club.membersCount = (club.membersCount || 0) + 1;
-    await club.save();
+    const updated = await prisma.club.update({
+      where: { id: req.params.id },
+      data: { membersCount: { increment: 1 } },
+    });
 
     res.json({
       success: true,
-      message: `You are now a registered member of ${club.name}!`,
-      membersCount: club.membersCount,
+      message: `You are now a registered member of ${updated.name}!`,
+      membersCount: updated.membersCount,
     });
   } catch (err) {
     next(err);

@@ -1,584 +1,942 @@
-import User from '../models/User.js';
-import StudentProfile from '../models/StudentProfile.js';
-import FacultyProfile from '../models/FacultyProfile.js';
-import Event from '../models/Event.js';
-import EventCategory from '../models/EventCategory.js';
-import Department from '../models/Department.js';
-import Club from '../models/Club.js';
-import Registration from '../models/Registration.js';
-import Ticket from '../models/Ticket.js';
-import Certificate from '../models/Certificate.js';
-import PointsTransaction from '../models/PointsTransaction.js';
-import Announcement from '../models/Announcement.js';
-import { ROLES, BMSCE_DEPARTMENTS, EVENT_CATEGORIES, POINTS_SYSTEM } from '../config/constants.js';
-import { generateTicketQR } from '../utils/generateQR.js';
-import { migrateUserAvatars } from './migrateAvatars.js';
+import { fileURLToPath } from 'url';
+import path from 'path';
+import dotenv from 'dotenv';
+import prisma, { connectDB } from '../config/db.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+
+const daysFromNow = (days) => new Date(Date.now() + days * 86400000);
+
+const CLUBS_DATA = [
+  {
+    name: 'Coding Club BMSCE',
+    category: 'Technical',
+    description: 'Fostering competitive programming, open source contributions, hackathons, and full-stack software development at BMSCE.',
+    facultyAdvisor: 'Dr. Umadevi V (CSE)',
+    membersCount: 420,
+    eventsCount: 14,
+  },
+  {
+    name: 'Ninaad - Indian Music Society',
+    category: 'Cultural',
+    description: 'The official classical and contemporary fusion music society of BMS College of Engineering.',
+    facultyAdvisor: 'Dr. H.S. Guruprasad',
+    membersCount: 230,
+    eventsCount: 8,
+  },
+  {
+    name: 'Paramvah - The Dance Crew',
+    category: 'Cultural',
+    description: 'Award-winning western and eastern contemporary dance group representing BMSCE across India.',
+    facultyAdvisor: 'Prof. Preetha S',
+    membersCount: 180,
+    eventsCount: 12,
+  },
+  {
+    name: 'Rotaract Club BMSCE',
+    category: 'Social',
+    description: 'Leadership through community service, blood donation camps, environmental initiatives, and youth outreach.',
+    facultyAdvisor: 'Dr. Mangala Keshava',
+    membersCount: 510,
+    eventsCount: 22,
+  },
+  {
+    name: 'Robotics Club & AeroBMSCE',
+    category: 'Technical',
+    description: 'Autonomous drones, battle bots, rover design, and embedded IoT hardware engineering.',
+    facultyAdvisor: 'Dr. Suresh R (Mechanical)',
+    membersCount: 290,
+    eventsCount: 9,
+  },
+  {
+    name: 'Chiranthana - Kannada Sangha',
+    category: 'Cultural',
+    description: 'Celebrating Kannada literature, drama, Yakshagana, and classical heritage at BMSCE.',
+    facultyAdvisor: 'Dr. K. R. Sudhindra',
+    membersCount: 340,
+    eventsCount: 10,
+  },
+];
+
+// 30 BMSCE Events (5 per category across 6 categories, mixing free & paid)
+const BMSCE_EVENTS = [
+  // === 1. Technical Events (5) ===
+  {
+    title: 'BMSCE PhaseShift 2026: National Tech Fest',
+    tagline: 'Empowering Next-Gen Engineering Innovations',
+    description: 'Annual national-level technical symposium of BMS College of Engineering featuring 40+ competitions across AI/ML, Robotics, Circuit Design, Web3, and Tech Paper Presentations.',
+    category: 'Technical Events',
+    department: 'CSE',
+    organizerName: 'PhaseShift Core Organizing Committee',
+    clubName: 'Coding Club BMSCE',
+    startOffsetDays: 5,
+    endOffsetDays: 7,
+    startTime: '09:00 AM',
+    endTime: '06:00 PM',
+    venue: 'BMSCE Indoor Stadium & Main Quadrangle',
+    mode: 'OFFLINE',
+    eventType: 'OPEN_INTERCOLLEGE',
+    festivalName: 'PhaseShift 2026',
+    participationType: 'BOTH',
+    minTeamSize: 1,
+    maxTeamSize: 4,
+    maxRegistrations: 500,
+    currentRegistrations: 142,
+    registrationFee: 0,
+    pointsReward: 30,
+    featured: true,
+  },
+  {
+    title: 'PhaseShift CodeSprint Algorithmic Championship',
+    tagline: 'Speed, Accuracy & Algorithmic Optimization',
+    description: 'Fast-paced competitive programming contest on Data Structures, Dynamic Programming, and Graph Algorithms with live leaderboard rankings.',
+    category: 'Technical Events',
+    department: 'CSE',
+    organizerName: 'Coding Club BMSCE',
+    clubName: 'Coding Club BMSCE',
+    startOffsetDays: 6,
+    endOffsetDays: 6,
+    startTime: '02:00 PM',
+    endTime: '06:00 PM',
+    venue: 'BMSCE Computing Center - Labs 1 & 2',
+    mode: 'OFFLINE',
+    eventType: 'OPEN_INTERCOLLEGE',
+    festivalName: 'PhaseShift 2026',
+    participationType: 'INDIVIDUAL',
+    minTeamSize: 1,
+    maxTeamSize: 1,
+    maxRegistrations: 200,
+    currentRegistrations: 120,
+    registrationFee: 0,
+    pointsReward: 30,
+  },
+  {
+    title: 'RoboWars & Autonomous Maze Solver Arena',
+    tagline: 'Precision Robotics & Embedded Control',
+    description: 'Intercollegiate combat robotics and autonomous line-follower arena hosted by Robotics Club & AeroBMSCE.',
+    category: 'Technical Events',
+    department: 'ECE',
+    organizerName: 'Robotics Club & AeroBMSCE',
+    clubName: 'Robotics Club & AeroBMSCE',
+    startOffsetDays: 9,
+    endOffsetDays: 10,
+    startTime: '09:30 AM',
+    endTime: '05:30 PM',
+    venue: 'Mechanical Quadrangle Arena, BMSCE',
+    mode: 'OFFLINE',
+    eventType: 'OPEN_INTERCOLLEGE',
+    festivalName: 'PhaseShift 2026',
+    participationType: 'TEAM',
+    minTeamSize: 2,
+    maxTeamSize: 4,
+    maxRegistrations: 80,
+    currentRegistrations: 38,
+    registrationFee: 250,
+    feeType: 'PER_TEAM',
+    pointsReward: 30,
+  },
+  {
+    title: 'Capture The Flag (CTF) Cybersecurity Challenge',
+    tagline: 'Exploit. Defend. Secure.',
+    description: 'Jeopardy-style cybersecurity competition covering reverse engineering, web exploitation, forensics, and cryptography.',
+    category: 'Technical Events',
+    department: 'ISE',
+    organizerName: 'BMSCE CyberSec Chapter',
+    clubName: 'Coding Club BMSCE',
+    startOffsetDays: 11,
+    endOffsetDays: 11,
+    startTime: '10:00 AM',
+    endTime: '05:00 PM',
+    venue: 'ISE Innovation Lab, Platinum Block',
+    mode: 'HYBRID',
+    eventType: 'OPEN_INTERCOLLEGE',
+    participationType: 'TEAM',
+    minTeamSize: 1,
+    maxTeamSize: 3,
+    maxRegistrations: 150,
+    currentRegistrations: 64,
+    registrationFee: 100,
+    feeType: 'PER_TEAM',
+    pointsReward: 25,
+  },
+  {
+    title: 'VLSI & Embedded IoT Hardware Design Sprint',
+    tagline: 'From RTL Simulation to Silicon Edge',
+    description: 'Hands-on hardware design contest testing FPGA prototyping, sensor interfacing, and low-power embedded systems.',
+    category: 'Technical Events',
+    department: 'ECE',
+    organizerName: 'Dept of ECE & ETE Forum',
+    clubName: 'Robotics Club & AeroBMSCE',
+    startOffsetDays: 13,
+    endOffsetDays: 13,
+    startTime: '09:00 AM',
+    endTime: '04:00 PM',
+    venue: 'ECE Microprocessor Lab, Academic Block',
+    mode: 'OFFLINE',
+    eventType: 'INTERNAL',
+    participationType: 'TEAM',
+    minTeamSize: 2,
+    maxTeamSize: 3,
+    maxRegistrations: 90,
+    currentRegistrations: 41,
+    registrationFee: 0,
+    pointsReward: 25,
+  },
+
+  // === 2. Cultural Events (5) ===
+  {
+    title: 'BMSCE UTSAV 2026: The Mega Cultural Fiesta',
+    tagline: 'South India’s Premier Intercollegiate Cultural Festival',
+    description: 'With a 35+ year legacy, BMSCE UTSAV brings three days of electrifying concerts, pro-nites, Battle of the Bands, Fashion Shows, and Choreography Night.',
+    category: 'Cultural Events',
+    department: 'General',
+    organizerName: 'BMSCE Student Council & Cultural Forum',
+    startOffsetDays: 14,
+    endOffsetDays: 17,
+    startTime: '10:00 AM',
+    endTime: '10:00 PM',
+    venue: 'Open Air Theatre (OAT) & Main Campus Grounds',
+    mode: 'OFFLINE',
+    eventType: 'OPEN_INTERCOLLEGE',
+    festivalName: 'BMSCE UTSAV',
+    participationType: 'BOTH',
+    minTeamSize: 1,
+    maxTeamSize: 8,
+    maxRegistrations: 2000,
+    currentRegistrations: 840,
+    registrationFee: 150,
+    feeType: 'PER_PERSON',
+    pointsReward: 25,
+    featured: true,
+  },
+  {
+    title: 'Ninaad: Classical & Fusion Music Night',
+    tagline: 'A Symphony of Indian Melodies',
+    description: 'Classical Carnatic, Hindustani, and Indo-Western instrumental fusion performances by BMSCE Ninaad music society.',
+    category: 'Cultural Events',
+    department: 'General',
+    organizerName: 'Ninaad - Indian Music Society',
+    clubName: 'Ninaad - Indian Music Society',
+    startOffsetDays: 8,
+    endOffsetDays: 8,
+    startTime: '05:30 PM',
+    endTime: '09:00 PM',
+    venue: 'B.S. Narayan Auditorium',
+    mode: 'OFFLINE',
+    eventType: 'OPEN_INTERCOLLEGE',
+    festivalName: 'BMSCE UTSAV',
+    participationType: 'INDIVIDUAL',
+    minTeamSize: 1,
+    maxTeamSize: 1,
+    maxRegistrations: 400,
+    currentRegistrations: 180,
+    registrationFee: 0,
+    pointsReward: 20,
+  },
+  {
+    title: 'Paramvah Intercollegiate Choreography Night',
+    tagline: 'The Rhythm of Expression',
+    description: 'Western contemporary and street hip-hop dance competition featuring top collegiate crews from across Karnataka.',
+    category: 'Cultural Events',
+    department: 'General',
+    organizerName: 'Paramvah - The Dance Crew',
+    clubName: 'Paramvah - The Dance Crew',
+    startOffsetDays: 15,
+    endOffsetDays: 15,
+    startTime: '06:00 PM',
+    endTime: '09:30 PM',
+    venue: 'Open Air Theatre (OAT)',
+    mode: 'OFFLINE',
+    eventType: 'OPEN_INTERCOLLEGE',
+    festivalName: 'BMSCE UTSAV',
+    participationType: 'TEAM',
+    minTeamSize: 4,
+    maxTeamSize: 12,
+    maxRegistrations: 600,
+    currentRegistrations: 310,
+    registrationFee: 200,
+    feeType: 'PER_TEAM',
+    pointsReward: 25,
+  },
+  {
+    title: 'Battle of the Bands: Rock & Indie Showcase',
+    tagline: 'Amplify Your Sound at UTSAV',
+    description: 'Live collegiate band face-off featuring original compositions and high-energy rock covers on the OAT main stage.',
+    category: 'Cultural Events',
+    department: 'General',
+    organizerName: 'BMSCE Western Music Forum',
+    clubName: 'Ninaad - Indian Music Society',
+    startOffsetDays: 16,
+    endOffsetDays: 16,
+    startTime: '05:00 PM',
+    endTime: '09:30 PM',
+    venue: 'Open Air Theatre (OAT)',
+    mode: 'OFFLINE',
+    eventType: 'OPEN_INTERCOLLEGE',
+    festivalName: 'BMSCE UTSAV',
+    participationType: 'TEAM',
+    minTeamSize: 3,
+    maxTeamSize: 7,
+    maxRegistrations: 500,
+    currentRegistrations: 210,
+    registrationFee: 250,
+    feeType: 'PER_TEAM',
+    pointsReward: 25,
+  },
+  {
+    title: 'Chiranthana Kannada Street Play & Theatre Fest',
+    tagline: 'Stories Rooted in Heritage & Wit',
+    description: 'Nukkad Natak, mono-acting, and Kannada literary theatre showcase organized by Chiranthana - Kannada Sangha.',
+    category: 'Cultural Events',
+    department: 'General',
+    organizerName: 'Chiranthana - Kannada Sangha',
+    clubName: 'Chiranthana - Kannada Sangha',
+    startOffsetDays: 18,
+    endOffsetDays: 18,
+    startTime: '02:30 PM',
+    endTime: '06:30 PM',
+    venue: 'BMSCE Amphitheatre Quadrangle',
+    mode: 'OFFLINE',
+    eventType: 'OPEN_INTERCOLLEGE',
+    participationType: 'BOTH',
+    minTeamSize: 1,
+    maxTeamSize: 10,
+    maxRegistrations: 300,
+    currentRegistrations: 112,
+    registrationFee: 0,
+    pointsReward: 20,
+  },
+
+  // === 3. Hackathons (5) ===
+  {
+    title: 'HackBMSCE: 36-Hour National AI Hackathon',
+    tagline: 'Code. Iterate. Disrupt.',
+    description: 'A 36-hour non-stop hackathon challenging developers to solve real-world problems in Healthcare, FinTech, Sustainability, and Agentic AI.',
+    category: 'Hackathons',
+    department: 'ISE',
+    organizerName: 'Google DSC & ISE Association',
+    clubName: 'Coding Club BMSCE',
+    startOffsetDays: 10,
+    endOffsetDays: 12,
+    startTime: '08:30 AM',
+    endTime: '08:30 PM',
+    venue: 'Radhakrishnan Seminar Complex & Labs, BMSCE',
+    mode: 'HYBRID',
+    eventType: 'OPEN_INTERCOLLEGE',
+    participationType: 'TEAM',
+    minTeamSize: 2,
+    maxTeamSize: 4,
+    maxRegistrations: 100,
+    currentRegistrations: 48,
+    registrationFee: 300,
+    feeType: 'PER_TEAM',
+    pointsReward: 35,
+    featured: true,
+  },
+  {
+    title: 'Web3 & Decentralized Finance Buildathon',
+    tagline: 'Building the Future of Distributed Systems',
+    description: 'Build smart contracts, zero-knowledge proofs, and decentralized applications on Ethereum and Polygon with industry mentors.',
+    category: 'Hackathons',
+    department: 'CSE',
+    organizerName: 'BMSCE Blockchain Guild',
+    clubName: 'Coding Club BMSCE',
+    startOffsetDays: 19,
+    endOffsetDays: 20,
+    startTime: '09:00 AM',
+    endTime: '06:00 PM',
+    venue: 'Platinum Block Seminar Hall',
+    mode: 'OFFLINE',
+    eventType: 'OPEN_INTERCOLLEGE',
+    participationType: 'TEAM',
+    minTeamSize: 2,
+    maxTeamSize: 4,
+    maxRegistrations: 80,
+    currentRegistrations: 34,
+    registrationFee: 250,
+    feeType: 'PER_TEAM',
+    pointsReward: 35,
+  },
+  {
+    title: 'Smart Campus IoT & GreenTech Mini-Hackathon',
+    tagline: 'Engineering Sustainable Campus Solutions',
+    description: '24-hour sprint building energy monitoring, smart waste management, and campus accessibility prototypes.',
+    category: 'Hackathons',
+    department: 'AIML',
+    organizerName: 'AIML Innovation Cell, BMSCE',
+    clubName: 'Robotics Club & AeroBMSCE',
+    startOffsetDays: 21,
+    endOffsetDays: 22,
+    startTime: '09:00 AM',
+    endTime: '09:00 AM',
+    venue: 'AIML Innovation Studio, 4th Floor',
+    mode: 'OFFLINE',
+    eventType: 'INTERNAL',
+    participationType: 'TEAM',
+    minTeamSize: 2,
+    maxTeamSize: 4,
+    maxRegistrations: 60,
+    currentRegistrations: 28,
+    registrationFee: 0,
+    pointsReward: 30,
+  },
+  {
+    title: 'FinTech & UPI Next-Gen Product Hackathon',
+    tagline: 'Reimagining Digital Payments & Credit Inclusion',
+    description: 'Design and build working financial workflows, fraud detection models, and merchant dashboards in 24 hours.',
+    category: 'Hackathons',
+    department: 'CSE',
+    organizerName: 'Coding Club BMSCE',
+    clubName: 'Coding Club BMSCE',
+    startOffsetDays: 24,
+    endOffsetDays: 25,
+    startTime: '09:00 AM',
+    endTime: '05:00 PM',
+    venue: 'B.S. Narayan Hall, Platinum Jubilee Block',
+    mode: 'HYBRID',
+    eventType: 'OPEN_INTERCOLLEGE',
+    participationType: 'TEAM',
+    minTeamSize: 2,
+    maxTeamSize: 4,
+    maxRegistrations: 120,
+    currentRegistrations: 52,
+    registrationFee: 200,
+    feeType: 'PER_TEAM',
+    pointsReward: 30,
+  },
+  {
+    title: 'Open Source CivicTech Weekend Sprint',
+    tagline: 'Code for Bengaluru Urban Mobility & Public Good',
+    description: 'Zero-fee open-source buildathon tackling Bengaluru traffic, civic reporting, and public transit APIs.',
+    category: 'Hackathons',
+    department: 'ISE',
+    organizerName: 'BMSCE Open Source Collective',
+    clubName: 'Coding Club BMSCE',
+    startOffsetDays: 26,
+    endOffsetDays: 27,
+    startTime: '10:00 AM',
+    endTime: '06:00 PM',
+    venue: 'ISE Project Labs 1–3',
+    mode: 'OFFLINE',
+    eventType: 'OPEN_INTERCOLLEGE',
+    participationType: 'TEAM',
+    minTeamSize: 1,
+    maxTeamSize: 3,
+    maxRegistrations: 100,
+    currentRegistrations: 43,
+    registrationFee: 0,
+    pointsReward: 30,
+  },
+
+  // === 4. Sports and Fitness (5) ===
+  {
+    title: 'Kreeda 2026: BMSCE Inter-Department Olympiad',
+    tagline: 'Strength, Spirit, and Sportsmanship',
+    description: 'BMSCE’s annual sports fiesta bringing together 13 departments across Cricket, Football, Basketball, Badminton, Volleyball, and Athletics.',
+    category: 'Sports and Fitness',
+    department: 'General',
+    organizerName: 'Department of Physical Education, BMSCE',
+    startOffsetDays: 20,
+    endOffsetDays: 23,
+    startTime: '07:00 AM',
+    endTime: '06:00 PM',
+    venue: 'BMSCE Sports Complex & Playgrounds',
+    mode: 'OFFLINE',
+    eventType: 'INTERNAL',
+    festivalName: 'Kreeda 2026',
+    participationType: 'BOTH',
+    minTeamSize: 1,
+    maxTeamSize: 15,
+    maxRegistrations: 350,
+    currentRegistrations: 110,
+    registrationFee: 0,
+    pointsReward: 20,
+    featured: true,
+  },
+  {
+    title: 'BMSCE Intercollegiate Invitational Basketball Tournament',
+    tagline: 'Clash of the Titans on the Hardwood',
+    description: 'State-level invitational basketball tournament with top college teams competing under floodlights.',
+    category: 'Sports and Fitness',
+    department: 'General',
+    organizerName: 'BMSCE Basketball Club',
+    startOffsetDays: 22,
+    endOffsetDays: 24,
+    startTime: '04:00 PM',
+    endTime: '08:30 PM',
+    venue: 'Outdoor Basketball Courts, BMSCE',
+    mode: 'OFFLINE',
+    eventType: 'OPEN_INTERCOLLEGE',
+    festivalName: 'Kreeda 2026',
+    participationType: 'TEAM',
+    minTeamSize: 5,
+    maxTeamSize: 12,
+    maxRegistrations: 120,
+    currentRegistrations: 64,
+    registrationFee: 0,
+    pointsReward: 20,
+  },
+  {
+    title: 'Kreeda Floodlight Futsal & 7-a-Side Cup',
+    tagline: 'Fast Footwork Under the Lights',
+    description: 'Knockout 7-a-side football championship hosted on the main turf with referee panel and team trophies.',
+    category: 'Sports and Fitness',
+    department: 'General',
+    organizerName: 'BMSCE Football Squad',
+    startOffsetDays: 25,
+    endOffsetDays: 26,
+    startTime: '04:30 PM',
+    endTime: '09:00 PM',
+    venue: 'BMSCE Main Football Ground',
+    mode: 'OFFLINE',
+    eventType: 'OPEN_INTERCOLLEGE',
+    festivalName: 'Kreeda 2026',
+    participationType: 'TEAM',
+    minTeamSize: 7,
+    maxTeamSize: 10,
+    maxRegistrations: 160,
+    currentRegistrations: 84,
+    registrationFee: 400,
+    feeType: 'PER_TEAM',
+    pointsReward: 25,
+  },
+  {
+    title: 'BMSCE Shuttle Smash Badminton Open',
+    tagline: 'Singles & Doubles Championship',
+    description: 'Indoor synthetic court badminton tournament featuring Men’s, Women’s, and Mixed Doubles categories.',
+    category: 'Sports and Fitness',
+    department: 'General',
+    organizerName: 'Dept of Physical Education, BMSCE',
+    startOffsetDays: 28,
+    endOffsetDays: 29,
+    startTime: '08:00 AM',
+    endTime: '05:00 PM',
+    venue: 'BMSCE Indoor Badminton Arena',
+    mode: 'OFFLINE',
+    eventType: 'OPEN_INTERCOLLEGE',
+    festivalName: 'Kreeda 2026',
+    participationType: 'BOTH',
+    minTeamSize: 1,
+    maxTeamSize: 2,
+    maxRegistrations: 128,
+    currentRegistrations: 76,
+    registrationFee: 100,
+    feeType: 'PER_PERSON',
+    pointsReward: 20,
+  },
+  {
+    title: 'Morning Campus 5K Run & Yoga Wellness Session',
+    tagline: 'Run for Fitness & Mental Clarity',
+    description: 'Community 5K run around Basavanagudi & Lalbagh perimeter followed by guided mindfulness and yoga on campus.',
+    category: 'Sports and Fitness',
+    department: 'General',
+    organizerName: 'BMSCE Wellness & Athletics Cell',
+    startOffsetDays: 12,
+    endOffsetDays: 12,
+    startTime: '06:30 AM',
+    endTime: '09:00 AM',
+    venue: 'BMSCE Main Gate & Quadrangle Lawn',
+    mode: 'OFFLINE',
+    eventType: 'OPEN_INTERCOLLEGE',
+    participationType: 'INDIVIDUAL',
+    minTeamSize: 1,
+    maxTeamSize: 1,
+    maxRegistrations: 400,
+    currentRegistrations: 195,
+    registrationFee: 0,
+    pointsReward: 15,
+  },
+
+  // === 5. Academic Events (5) ===
+  {
+    title: 'Generative AI & LLM Systems Hands-on Masterclass',
+    tagline: 'From Transformers to Autonomous AI Agents',
+    description: 'Deep dive workshop covering Transformer architectures, Vector Databases, RAG pipelines, fine-tuning open-weights models, and multi-agent systems.',
+    category: 'Academic Events',
+    department: 'AIML',
+    organizerName: 'Dept of Artificial Intelligence & Machine Learning',
+    startOffsetDays: 3,
+    endOffsetDays: 3,
+    startTime: '10:00 AM',
+    endTime: '04:30 PM',
+    venue: 'B.S. Narayan Hall, Platinum Jubilee Block',
+    mode: 'OFFLINE',
+    eventType: 'OPEN_INTERCOLLEGE',
+    participationType: 'INDIVIDUAL',
+    minTeamSize: 1,
+    maxTeamSize: 1,
+    maxRegistrations: 120,
+    currentRegistrations: 98,
+    registrationFee: 100,
+    feeType: 'PER_PERSON',
+    pointsReward: 15,
+  },
+  {
+    title: 'Hands-on Drone Aerodynamics & Flight Controllers',
+    tagline: 'Design, Solder & Calibrate Autonomous UAVs',
+    description: 'Covers PID controllers, telemetry systems, brushless DC motors, and autonomous GPS waypoints guidance with AeroBMSCE.',
+    category: 'Academic Events',
+    department: 'ME',
+    organizerName: 'Robotics Club & AeroBMSCE',
+    clubName: 'Robotics Club & AeroBMSCE',
+    startOffsetDays: 8,
+    endOffsetDays: 8,
+    startTime: '10:00 AM',
+    endTime: '04:00 PM',
+    venue: 'Mechanical Workshop & Main Ground',
+    mode: 'OFFLINE',
+    eventType: 'OPEN_INTERCOLLEGE',
+    participationType: 'INDIVIDUAL',
+    minTeamSize: 1,
+    maxTeamSize: 1,
+    maxRegistrations: 60,
+    currentRegistrations: 45,
+    registrationFee: 150,
+    feeType: 'PER_PERSON',
+    pointsReward: 20,
+  },
+  {
+    title: 'Cloud Native Kubernetes & DevOps Bootcamp',
+    tagline: 'Docker, CI/CD & Production Observability',
+    description: 'Practical seminar led by Bengaluru SRE engineers covering containerization, Kubernetes deployments, and GitHub Actions.',
+    category: 'Academic Events',
+    department: 'CSE',
+    organizerName: 'Dept of CSE & Coding Club BMSCE',
+    clubName: 'Coding Club BMSCE',
+    startOffsetDays: 15,
+    endOffsetDays: 15,
+    startTime: '09:30 AM',
+    endTime: '03:30 PM',
+    venue: 'CSE Seminar Hall, 3rd Floor',
+    mode: 'HYBRID',
+    eventType: 'OPEN_INTERCOLLEGE',
+    participationType: 'INDIVIDUAL',
+    minTeamSize: 1,
+    maxTeamSize: 1,
+    maxRegistrations: 180,
+    currentRegistrations: 112,
+    registrationFee: 0,
+    pointsReward: 15,
+  },
+  {
+    title: 'IEEE Research Paper Writing & Patent Filing Colloquium',
+    tagline: 'Publishing High-Impact Engineering Research',
+    description: 'Faculty-led academic symposium guiding undergraduate students on literature surveys, IEEE formatting, and IP patent drafting.',
+    category: 'Academic Events',
+    department: 'ECE',
+    organizerName: 'BMSCE IEEE Student Branch',
+    startOffsetDays: 17,
+    endOffsetDays: 17,
+    startTime: '11:00 AM',
+    endTime: '03:00 PM',
+    venue: 'Radhakrishnan Seminar Complex',
+    mode: 'OFFLINE',
+    eventType: 'INTERNAL',
+    participationType: 'INDIVIDUAL',
+    minTeamSize: 1,
+    maxTeamSize: 1,
+    maxRegistrations: 250,
+    currentRegistrations: 134,
+    registrationFee: 0,
+    pointsReward: 15,
+  },
+  {
+    title: 'Placement Readiness: System Design & Mock Interviews',
+    tagline: 'Ace Tier-1 Software & Core Engineering Rounds',
+    description: 'Intensive career prep workshop featuring HLD/LLD case studies, resume clinics, and live mock technical interviews with BMSCE alumni.',
+    category: 'Academic Events',
+    department: 'ISE',
+    organizerName: 'BMSCE Training & Placement Cell',
+    startOffsetDays: 19,
+    endOffsetDays: 19,
+    startTime: '10:00 AM',
+    endTime: '04:00 PM',
+    venue: 'Main Auditorium, BMSCE',
+    mode: 'OFFLINE',
+    eventType: 'INTERNAL',
+    participationType: 'INDIVIDUAL',
+    minTeamSize: 1,
+    maxTeamSize: 1,
+    maxRegistrations: 300,
+    currentRegistrations: 245,
+    registrationFee: 50,
+    feeType: 'PER_PERSON',
+    pointsReward: 15,
+  },
+
+  // === 6. Social and Community Events (5) ===
+  {
+    title: 'BMSCE Annual Blood Donation & Mega Health Camp',
+    tagline: 'Donate Blood, Save Lives - Serving the Community',
+    description: 'Organized in collaboration with Rashtrotthana Blood Centre and Victoria Hospital. Open to all students, faculty, and Bengaluru citizens.',
+    category: 'Social and Community Events',
+    department: 'General',
+    organizerName: 'Rotaract Club & NSS Unit BMSCE',
+    clubName: 'Rotaract Club BMSCE',
+    startOffsetDays: 6,
+    endOffsetDays: 6,
+    startTime: '09:00 AM',
+    endTime: '04:00 PM',
+    venue: 'Auditorium Foyer, BMSCE',
+    mode: 'OFFLINE',
+    eventType: 'OPEN_INTERCOLLEGE',
+    participationType: 'INDIVIDUAL',
+    minTeamSize: 1,
+    maxTeamSize: 1,
+    maxRegistrations: 500,
+    currentRegistrations: 215,
+    registrationFee: 0,
+    pointsReward: 30,
+  },
+  {
+    title: 'Lalbagh & Basavanagudi Zero-Waste Cleanathon Drive',
+    tagline: 'Green Bengaluru Student Action Initiative',
+    description: 'Early-morning campus-to-Lalbagh sustainability drive with waste segregation awareness and sapling plantation.',
+    category: 'Social and Community Events',
+    department: 'CV',
+    organizerName: 'Rotaract Club BMSCE & EcoClub',
+    clubName: 'Rotaract Club BMSCE',
+    startOffsetDays: 11,
+    endOffsetDays: 11,
+    startTime: '07:00 AM',
+    endTime: '11:00 AM',
+    venue: 'BMSCE Bull Temple Gate Assembly',
+    mode: 'OFFLINE',
+    eventType: 'OPEN_INTERCOLLEGE',
+    participationType: 'INDIVIDUAL',
+    minTeamSize: 1,
+    maxTeamSize: 1,
+    maxRegistrations: 250,
+    currentRegistrations: 138,
+    registrationFee: 0,
+    pointsReward: 25,
+  },
+  {
+    title: 'VidyaDaan: Rural STEM & Digital Literacy Outreach',
+    tagline: 'Empowering Government School Students with Tech',
+    description: 'Volunteer teaching initiative introducing coding basics, science experiments, and career mentoring to local school students.',
+    category: 'Social and Community Events',
+    department: 'General',
+    organizerName: 'BMSCE NSS & Rotaract Outreach',
+    clubName: 'Rotaract Club BMSCE',
+    startOffsetDays: 16,
+    endOffsetDays: 16,
+    startTime: '09:30 AM',
+    endTime: '02:30 PM',
+    venue: 'Basavanagudi Community Center & BMSCE Labs',
+    mode: 'OFFLINE',
+    eventType: 'INTERNAL',
+    participationType: 'INDIVIDUAL',
+    minTeamSize: 1,
+    maxTeamSize: 1,
+    maxRegistrations: 120,
+    currentRegistrations: 68,
+    registrationFee: 0,
+    pointsReward: 30,
+  },
+  {
+    title: 'Charity Acoustic Jam & Relief Fundraiser Night',
+    tagline: 'Music for Rural Education Scholarships',
+    description: 'Ticketed acoustic evening hosted jointly by Rotaract Club and Ninaad; 100% of proceeds fund student scholarship kits.',
+    category: 'Social and Community Events',
+    department: 'General',
+    organizerName: 'Rotaract Club & Ninaad BMSCE',
+    clubName: 'Rotaract Club BMSCE',
+    startOffsetDays: 21,
+    endOffsetDays: 21,
+    startTime: '05:30 PM',
+    endTime: '08:30 PM',
+    venue: 'B.S. Narayan Auditorium',
+    mode: 'OFFLINE',
+    eventType: 'OPEN_INTERCOLLEGE',
+    participationType: 'INDIVIDUAL',
+    minTeamSize: 1,
+    maxTeamSize: 1,
+    maxRegistrations: 350,
+    currentRegistrations: 190,
+    registrationFee: 100,
+    feeType: 'PER_PERSON',
+    pointsReward: 25,
+  },
+  {
+    title: 'E-Waste Recycling & Sustainable Electronics Fair',
+    tagline: 'Responsible Disposal & Repair Cafe',
+    description: 'Bring old electronics, batteries, and gadgets for certified recycling alongside student repair-cafe booths and green-tech stalls.',
+    category: 'Social and Community Events',
+    department: 'EEE',
+    organizerName: 'Rotaract Club & Dept of EEE',
+    clubName: 'Rotaract Club BMSCE',
+    startOffsetDays: 27,
+    endOffsetDays: 27,
+    startTime: '10:00 AM',
+    endTime: '04:00 PM',
+    venue: 'Main Quadrangle Canopy, BMSCE',
+    mode: 'OFFLINE',
+    eventType: 'OPEN_INTERCOLLEGE',
+    participationType: 'BOTH',
+    minTeamSize: 1,
+    maxTeamSize: 3,
+    maxRegistrations: 300,
+    currentRegistrations: 94,
+    registrationFee: 50,
+    feeType: 'PER_PERSON',
+    pointsReward: 20,
+  },
+];
 
 export const seedData = async () => {
   try {
-    const userCount = await User.countDocuments();
-    if (userCount > 0) {
-      const migration = await migrateUserAvatars();
-      if (migration.updatedCount > 0) {
-        console.log(`[Seed] Migrated ${migration.updatedCount} existing users to built-in avatars.`);
-      } else {
-        console.log('[Seed] Database already contains records. Skipping initial seeding.');
-      }
-      return;
+    if (!process.env.DATABASE_URL) {
+      throw new Error('DATABASE_URL is missing. Ensure server/.env defines DATABASE_URL for campus_nexa_fsd.');
     }
 
-    console.log('[Seed] Seeding database with BMS College of Engineering data...');
-
-    // 1. Departments
-    await Department.deleteMany({});
-    for (const dept of BMSCE_DEPARTMENTS) {
-      await Department.create(dept);
+    const dbUrl = new URL(process.env.DATABASE_URL);
+    const targetDb = dbUrl.pathname.replace(/^\//, '');
+    if (targetDb !== 'campus_nexa_fsd') {
+      throw new Error(`Expected DATABASE_URL to target campus_nexa_fsd, but got "${targetDb}".`);
     }
 
-    // 2. Event Categories
-    await EventCategory.deleteMany({});
-    for (const cat of EVENT_CATEGORIES) {
-      await EventCategory.create({ name: cat });
-    }
+    await connectDB();
+    console.log(`[Seed] Seeding MySQL database (${targetDb}) with BMS College of Engineering clubs & events (zero demo users)...`);
 
-    // 3. Demo Users
-    await User.deleteMany({});
-    await StudentProfile.deleteMany({});
-    await FacultyProfile.deleteMany({});
-
-    // Admin
-    const adminUser = await User.create({
-      name: 'Dr. BMSCE Administrator',
-      email: 'admin@bmsce.ac.in',
-      password: 'password123',
-      role: ROLES.ADMIN,
-      phone: '+91 80 2662 2130',
-      gender: 'MALE',
-      avatarId: 'male-6',
-      isVerified: true,
-      verificationStatus: 'VERIFIED',
-    });
-
-    // Faculty Coordinator
-    const facultyUser = await User.create({
-      name: 'Dr. B. Ravishankar',
-      email: 'faculty@bmsce.ac.in',
-      password: 'password123',
-      role: ROLES.FACULTY_COORDINATOR,
-      phone: '+91 98450 12345',
-      gender: 'MALE',
-      avatarId: 'male-5',
-      isVerified: true,
-      verificationStatus: 'VERIFIED',
-    });
-    await FacultyProfile.create({
-      user: facultyUser._id,
-      facultyId: 'FAC-CSE-104',
-      department: 'CSE',
-      designation: 'Associate Professor & Event Convener',
-      isCoordinator: true,
-    });
-
-    // Organizer
-    const organizerUser = await User.create({
-      name: 'Aarav Sharma (PhaseShift Lead)',
-      email: 'organizer@bmsce.ac.in',
-      password: 'password123',
-      role: ROLES.ORGANIZER,
-      phone: '+91 99000 54321',
-      gender: 'MALE',
-      avatarId: 'male-4',
-      isVerified: true,
-      verificationStatus: 'VERIFIED',
-    });
-
-    // BMSCE Primary Student (RAMACHANDRA NAIK - CSE 3RD SEM)
-    const studentUser = await User.create({
-      name: 'Ramachandra Naik',
-      email: 'ramachandrasuresh.cs26@bmsce.ac.in',
-      password: 'password123',
-      role: ROLES.BMSCE_STUDENT,
-      phone: '+91 98888 77665',
-      gender: 'MALE',
-      avatarId: 'male-1',
-      isVerified: true,
-      verificationStatus: 'VERIFIED',
-    });
-    const studentProfile = await StudentProfile.create({
-      user: studentUser._id,
-      usn: '1BM24CS026',
-      collegeName: 'BMS College of Engineering',
-      department: 'CSE',
-      semester: 3,
-      totalPoints: 165,
-      streak: 5,
-      badges: [
-        { id: 'pioneer', name: 'Campus Pioneer', icon: 'Sparkles' },
-        { id: 'code_warrior', name: 'Hackathon Warrior', icon: 'Code' },
-        { id: 'century', name: '100 Club Champion', icon: 'Award' }
-      ]
-    });
-
-    // Reference candidates: Rakshita, Sinchana N R, Ekatha
-    const rakshita = await User.create({
-      name: 'Rakshita',
-      email: 'rakshita.cs23@bmsce.ac.in',
-      password: 'password123',
-      role: ROLES.BMSCE_STUDENT,
-      gender: 'FEMALE',
-      avatarId: 'female-1',
-      isVerified: true,
-      verificationStatus: 'VERIFIED',
-    });
-    await StudentProfile.create({
-      user: rakshita._id,
-      usn: '1BM23CS078',
-      collegeName: 'BMS College of Engineering',
-      department: 'CSE',
-      semester: 5,
-      totalPoints: 140,
-    });
-
-    const sinchana = await User.create({
-      name: 'Sinchana N R',
-      email: 'sinchana.is23@bmsce.ac.in',
-      password: 'password123',
-      role: ROLES.BMSCE_STUDENT,
-      gender: 'FEMALE',
-      avatarId: 'female-2',
-      isVerified: true,
-      verificationStatus: 'VERIFIED',
-    });
-    await StudentProfile.create({
-      user: sinchana._id,
-      usn: '1BM23IS045',
-      collegeName: 'BMS College of Engineering',
-      department: 'ISE',
-      semester: 5,
-      totalPoints: 125,
-    });
-
-    const ekatha = await User.create({
-      name: 'Ekatha',
-      email: 'ekatha.ai24@bmsce.ac.in',
-      password: 'password123',
-      role: ROLES.BMSCE_STUDENT,
-      gender: 'FEMALE',
-      avatarId: 'female-3',
-      isVerified: true,
-      verificationStatus: 'VERIFIED',
-    });
-    await StudentProfile.create({
-      user: ekatha._id,
-      usn: '1BM24AI012',
-      collegeName: 'BMS College of Engineering',
-      department: 'AIML',
-      semester: 3,
-      totalPoints: 110,
-    });
-
-    // External Student
-    const externalStudent = await User.create({
-      name: 'Vikram Aditya',
-      email: 'guest.student@rvce.edu.in',
-      password: 'password123',
-      role: ROLES.EXTERNAL_STUDENT,
-      phone: '+91 97777 66554',
-      gender: 'MALE',
-      avatarId: 'male-3',
-      isVerified: true,
-      verificationStatus: 'VERIFIED',
-    });
-    await StudentProfile.create({
-      user: externalStudent._id,
-      collegeName: 'RV College of Engineering',
-      department: 'ECE',
-      semester: 6,
-      totalPoints: 50,
-      streak: 2,
-    });
-
-    // 4. Clubs
-    await Club.deleteMany({});
-    const clubsData = [
-      {
-        name: 'Coding Club BMSCE',
-        category: 'Technical',
-        description: 'Fostering competitive programming, open source, and full stack software development at BMSCE.',
-        facultyAdvisor: 'Dr. Umadevi V (CSE)',
-        membersCount: 420,
-        eventsCount: 14,
-      },
-      {
-        name: 'Ninaad - Indian Music Society',
-        category: 'Cultural',
-        description: 'The official classical and fusion music society of BMS College of Engineering.',
-        facultyAdvisor: 'Dr. H.S. Guruprasad',
-        membersCount: 230,
-        eventsCount: 8,
-      },
-      {
-        name: 'Paramvah - The Dance Crew',
-        category: 'Cultural',
-        description: 'Award-winning western and eastern contemporary dance group representing BMSCE across India.',
-        facultyAdvisor: 'Prof. Preetha S',
-        membersCount: 180,
-        eventsCount: 12,
-      },
-      {
-        name: 'Rotaract Club BMSCE',
-        category: 'Social',
-        description: 'Leadership through community service, blood donation camps, environmental initiatives, and youth outreach.',
-        facultyAdvisor: 'Dr. Mangala Keshava',
-        membersCount: 510,
-        eventsCount: 22,
-      },
-      {
-        name: 'Robotics Club & AeroBMSCE',
-        category: 'Technical',
-        description: 'Autonomous drones, battle bots, rover design, and embedded IoT hardware engineering.',
-        facultyAdvisor: 'Dr. Suresh R (Mechanical)',
-        membersCount: 290,
-        eventsCount: 9,
-      }
-    ];
-
-    for (const c of clubsData) {
-      await Club.create({
-        ...c,
-        leadCoordinator: organizerUser._id,
-        leadCoordinatorName: organizerUser.name,
+    // 1. Clubs (idempotent upsert)
+    const clubMap = {};
+    for (const c of CLUBS_DATA) {
+      const club = await prisma.club.upsert({
+        where: { name: c.name },
+        update: {
+          category: c.category,
+          description: c.description,
+          facultyAdvisor: c.facultyAdvisor,
+          membersCount: c.membersCount,
+          eventsCount: c.eventsCount,
+          isActive: true,
+        },
+        create: {
+          name: c.name,
+          category: c.category,
+          description: c.description,
+          facultyAdvisor: c.facultyAdvisor,
+          membersCount: c.membersCount,
+          eventsCount: c.eventsCount,
+          isActive: true,
+        },
       });
+      clubMap[club.name] = club.id;
     }
 
-    // 5. Realistic BMSCE Events
-    await Event.deleteMany({});
-    const sampleEvents = [
+    // 2. Replace/seed the 30 BMSCE events if none exist (or upsert by title)
+    let createdCount = 0;
+    for (const ev of BMSCE_EVENTS) {
+      const existing = await prisma.event.findFirst({
+        where: { title: ev.title },
+      });
+      if (existing) continue;
+
+      const startDate = daysFromNow(ev.startOffsetDays);
+      const endDate = daysFromNow(ev.endOffsetDays);
+      const registrationDeadline = daysFromNow(Math.max(1, ev.startOffsetDays - 1));
+      const isPaid = ev.registrationFee > 0;
+      const isFree = !isPaid;
+
+      await prisma.event.create({
+        data: {
+          title: ev.title,
+          tagline: ev.tagline,
+          description: ev.description,
+          category: ev.category,
+          department: ev.department,
+          organizerName: ev.organizerName,
+          clubId: ev.clubName ? clubMap[ev.clubName] || null : null,
+          clubName: ev.clubName || '',
+          poster: '',
+          bannerUrl: '',
+          eventDate: startDate,
+          startDate,
+          endDate,
+          startTime: ev.startTime,
+          endTime: ev.endTime,
+          venue: ev.venue,
+          mode: ev.mode,
+          eventType: ev.eventType,
+          festivalName: ev.festivalName || '',
+          participationType: ev.participationType,
+          minTeamSize: ev.minTeamSize,
+          maxTeamSize: ev.maxTeamSize,
+          maxRegistrations: ev.maxRegistrations,
+          currentRegistrations: ev.currentRegistrations,
+          registrationDeadline,
+          isFree,
+          isPaid,
+          feeType: ev.feeType || (isPaid ? 'PER_PERSON' : 'FREE'),
+          registrationFee: ev.registrationFee,
+          pointsReward: ev.pointsReward,
+          hasCertificate: true,
+          approvalStatus: 'APPROVED',
+          status: 'UPCOMING',
+          featured: Boolean(ev.featured),
+          rules: [
+            'Participants must carry a valid College ID card and CampusNexa QR ticket.',
+            'Decisions by the event jury and faculty coordinators are final.',
+          ],
+          contactDetails: {
+            coordinator: ev.organizerName,
+            phone: '+91 80 2662 2130',
+            email: 'events@bmsce.ac.in',
+          },
+        },
+      });
+      createdCount += 1;
+    }
+
+    // 3. Seed public announcements idempotently (no deletes, no duplicates)
+    const announcements = [
       {
-        title: 'BMSCE PhaseShift 2026: National Tech Fest',
-        tagline: 'Empowering Next-Gen Engineering Innovations',
-        description: 'PhaseShift is the annual national-level technical symposium of BMS College of Engineering. Featuring over 40+ competitions across AI/ML, Robotics, Circuit Design, Web3, and Tech Paper Presentations, PhaseShift convenes over 4,000+ top engineering minds.',
-        category: 'Technical Events',
-        department: 'CSE',
-        organizer: organizerUser._id,
-        organizerName: 'PhaseShift Core Organizing Committee',
-        clubName: 'Coding Club BMSCE',
-        startDate: new Date(Date.now() + 5 * 86400000),
-        endDate: new Date(Date.now() + 7 * 86400000),
-        startTime: '09:00 AM',
-        endTime: '06:00 PM',
-        venue: 'BMSCE Indoor Stadium & Main Quadrangle',
-        mode: 'OFFLINE',
-        eventType: 'OPEN_INTERCOLLEGE',
-        festivalName: 'PhaseShift 2026',
-        participationType: 'BOTH',
-        minTeamSize: 1,
-        maxTeamSize: 4,
-        maxRegistrations: 500,
-        currentRegistrations: 142,
-        registrationDeadline: new Date(Date.now() + 4 * 86400000),
-        isPaid: false,
-        feeType: 'FREE',
-        registrationFee: 0,
-        pointsReward: 30,
-        hasCertificate: true,
-        approvalStatus: 'APPROVED',
-        status: 'UPCOMING',
-        featured: true,
-        rules: [
-          'Participants must carry their College ID card or registration pass.',
-          'Inter-college teams are permitted.',
-          'Decisions by the jury panel will be final.'
-        ],
-        contactDetails: {
-          coordinator: 'Aarav Sharma',
-          phone: '+91 99000 54321',
-          email: 'phaseshift@bmsce.ac.in'
-        }
+        title: 'PhaseShift 2026 Registrations are Now Live!',
+        content: 'Early access for PhaseShift 2026 technical competitions is open. Register early to reserve slots across AI, Robotics, and CodeSprint.',
+        priority: 'HIGH',
+        targetAudience: 'ALL',
+        isActive: true,
       },
       {
-        title: 'BMSCE UTSAV 2026: The Mega Cultural Fiesta',
-        tagline: 'South India’s Most Awaited Intercollegiate Cultural Fest',
-        description: 'With a 35+ year legacy, BMSCE UTSAV is one of the premier college cultural celebrations in the nation. Three days of electrifying concerts, pro-nites, Battle of the Bands, Fashion Shows, Street Plays, and Choreography Night.',
-        category: 'Cultural Events',
-        department: 'General',
-        organizer: organizerUser._id,
-        organizerName: 'BMSCE Student Council & Cultural Forum',
-        startDate: new Date(Date.now() + 14 * 86400000),
-        endDate: new Date(Date.now() + 17 * 86400000),
-        startTime: '10:00 AM',
-        endTime: '10:00 PM',
-        venue: 'Open Air Theatre (OAT) & Main Campus Grounds',
-        mode: 'OFFLINE',
-        eventType: 'OPEN_INTERCOLLEGE',
-        festivalName: 'BMSCE UTSAV',
-        participationType: 'BOTH',
-        minTeamSize: 1,
-        maxTeamSize: 8,
-        maxRegistrations: 2000,
-        currentRegistrations: 840,
-        registrationDeadline: new Date(Date.now() + 12 * 86400000),
-        isPaid: true,
-        feeType: 'PER_PERSON',
-        registrationFee: 150,
-        pointsReward: 25,
-        hasCertificate: true,
-        approvalStatus: 'APPROVED',
-        status: 'UPCOMING',
-        featured: true,
-        rules: [
-          'Entry permitted strictly via CampusNexa QR Ticket.',
-          'Disciplinary rules and college decorum must be adhered to at all times.',
-          'Pro-nite passes require photo identification.'
-        ],
-        contactDetails: {
-          coordinator: 'Cultural Secretary, BMSCE',
-          phone: '+91 98800 11223',
-          email: 'utsav@bmsce.ac.in'
-        }
+        title: 'BMSCE UTSAV 2026 Auditions Commencing Next Week',
+        content: 'Dance, Music, and Drama preliminary auditions for UTSAV 2026 will be held at the Open Air Theatre from 4:30 PM onwards.',
+        priority: 'NORMAL',
+        targetAudience: 'BMSCE_STUDENTS',
+        isActive: true,
       },
-      {
-        title: 'HackBMSCE: 36-Hour National AI Hackathon',
-        tagline: 'Code. Iterate. Disrupt.',
-        description: 'A 36-hour non-stop hackathon challenging developers to solve real-world problems in Healthcare, FinTech, Sustainability, and Agentic AI. Mentorship from Google, Microsoft, and Bangalore tech leaders.',
-        category: 'Hackathons',
-        department: 'ISE',
-        organizer: organizerUser._id,
-        organizerName: 'Google DSC & ISE Association',
-        clubName: 'Coding Club BMSCE',
-        startDate: new Date(Date.now() + 10 * 86400000),
-        endDate: new Date(Date.now() + 12 * 86400000),
-        startTime: '08:30 AM',
-        endTime: '08:30 PM',
-        venue: 'Radhakrishnan Seminar Complex & Labs, BMSCE',
-        mode: 'HYBRID',
-        eventType: 'OPEN_INTERCOLLEGE',
-        participationType: 'TEAM',
-        minTeamSize: 2,
-        maxTeamSize: 4,
-        maxRegistrations: 100,
-        currentRegistrations: 48,
-        registrationDeadline: new Date(Date.now() + 8 * 86400000),
-        isPaid: true,
-        feeType: 'PER_TEAM',
-        registrationFee: 300,
-        pointsReward: 35,
-        hasCertificate: true,
-        approvalStatus: 'APPROVED',
-        status: 'UPCOMING',
-        featured: true,
-        prizes: [
-          { position: '1st Place', reward: '₹50,000 Cash + Cloud Credits', amount: 50000 },
-          { position: '2nd Place', reward: '₹30,000 Cash + Merch', amount: 30000 },
-          { position: '3rd Place', reward: '₹20,000 Cash', amount: 20000 }
-        ],
-        contactDetails: {
-          coordinator: 'Hackathon Chair',
-          phone: '+91 97400 99887',
-          email: 'hack@bmsce.ac.in'
-        }
-      },
-      {
-        title: 'Kreeda 2026: BMSCE Inter-Department Olympiad',
-        tagline: 'Strength, Spirit, and Sportsmanship',
-        description: 'BMSCE’s annual sports fiesta bringing together 13 departments in fierce athletic rivalry across Cricket, Football, Basketball, Badminton, Volleyball, and Athletics.',
-        category: 'Sports and Fitness',
-        department: 'General',
-        organizer: organizerUser._id,
-        organizerName: 'Department of Physical Education, BMSCE',
-        startDate: new Date(Date.now() + 20 * 86400000),
-        endDate: new Date(Date.now() + 23 * 86400000),
-        startTime: '07:00 AM',
-        endTime: '06:00 PM',
-        venue: 'BMSCE Sports Complex & Playgrounds',
-        mode: 'OFFLINE',
-        eventType: 'INTERNAL',
-        participationType: 'BOTH',
-        minTeamSize: 1,
-        maxTeamSize: 15,
-        maxRegistrations: 350,
-        currentRegistrations: 110,
-        registrationDeadline: new Date(Date.now() + 18 * 86400000),
-        isPaid: false,
-        feeType: 'FREE',
-        registrationFee: 0,
-        pointsReward: 20,
-        hasCertificate: true,
-        approvalStatus: 'APPROVED',
-        status: 'UPCOMING',
-        featured: true,
-        contactDetails: {
-          coordinator: 'Sports Director, BMSCE',
-          phone: '+91 80 2662 2135',
-          email: 'sports@bmsce.ac.in'
-        }
-      },
-      {
-        title: 'Generative AI & LLM Systems Hands-on Masterclass',
-        tagline: 'From Transformers to Autonomous AI Agents',
-        description: 'Deep dive workshop covering Transformer architectures, Vector Databases, RAG pipelines, fine-tuning open-weights models, and deploying multi-agent swarms.',
-        category: 'Academic Events',
-        department: 'AIML',
-        organizer: organizerUser._id,
-        organizerName: 'Dept of Artificial Intelligence & Machine Learning',
-        startDate: new Date(Date.now() + 3 * 86400000),
-        endDate: new Date(Date.now() + 3 * 86400000),
-        startTime: '10:00 AM',
-        endTime: '04:30 PM',
-        venue: 'B.S. Narayan Hall, Platinum Jubilee Block',
-        mode: 'OFFLINE',
-        eventType: 'OPEN_INTERCOLLEGE',
-        participationType: 'INDIVIDUAL',
-        minTeamSize: 1,
-        maxTeamSize: 1,
-        maxRegistrations: 120,
-        currentRegistrations: 98,
-        registrationDeadline: new Date(Date.now() + 2 * 86400000),
-        isPaid: true,
-        feeType: 'PER_PERSON',
-        registrationFee: 100,
-        pointsReward: 15,
-        hasCertificate: true,
-        approvalStatus: 'APPROVED',
-        status: 'UPCOMING',
-        contactDetails: {
-          coordinator: 'Dr. AIML Coordinator',
-          phone: '+91 99112 23344',
-          email: 'aiml.events@bmsce.ac.in'
-        }
-      },
-      {
-        title: 'BMSCE Annual Blood Donation & Mega Health Camp',
-        tagline: 'Donate Blood, Save Lives - Serving the Community',
-        description: 'Organized in collaboration with Rashtrotthana Blood Centre and Victoria Hospital. Open to all students, faculty, and citizens.',
-        category: 'Social and Community Events',
-        department: 'General',
-        organizer: organizerUser._id,
-        organizerName: 'Rotaract Club & NSS Unit BMSCE',
-        clubName: 'Rotaract Club BMSCE',
-        startDate: new Date(Date.now() + 6 * 86400000),
-        endDate: new Date(Date.now() + 6 * 86400000),
-        startTime: '09:00 AM',
-        endTime: '04:00 PM',
-        venue: 'Auditorium Foyer, BMSCE',
-        mode: 'OFFLINE',
-        eventType: 'OPEN_INTERCOLLEGE',
-        participationType: 'INDIVIDUAL',
-        minTeamSize: 1,
-        maxTeamSize: 1,
-        maxRegistrations: 500,
-        currentRegistrations: 215,
-        registrationDeadline: new Date(Date.now() + 5 * 86400000),
-        isPaid: false,
-        feeType: 'FREE',
-        registrationFee: 0,
-        pointsReward: 30,
-        hasCertificate: true,
-        approvalStatus: 'APPROVED',
-        status: 'UPCOMING',
-        contactDetails: {
-          coordinator: 'NSS Officer, BMSCE',
-          phone: '+91 98450 67890',
-          email: 'nss@bmsce.ac.in'
-        }
-      }
     ];
 
-    const createdEvents = [];
-    for (const ev of sampleEvents) {
-      const e = await Event.create(ev);
-      createdEvents.push(e);
+    for (const item of announcements) {
+      const existingAnnouncement = await prisma.announcement.findFirst({
+        where: { title: item.title },
+      });
+      if (!existingAnnouncement) {
+        await prisma.announcement.create({ data: item });
+      }
     }
 
-    // 6. Registrations, Tickets and Certificates for Student
-    await Registration.deleteMany({});
-    await Ticket.deleteMany({});
-    await Certificate.deleteMany({});
-    await PointsTransaction.deleteMany({});
-
-    const firstEvent = createdEvents[0]; // PhaseShift
-    const regNum1 = 'REG-BMS-00142';
-    const reg1 = await Registration.create({
-      event: firstEvent._id,
-      user: studentUser._id,
-      registrationNumber: regNum1,
-      registrationType: 'INDIVIDUAL',
-      status: 'CONFIRMED',
-      paymentStatus: 'NOT_REQUIRED',
-    });
-
-    const { token: qrToken1, qrDataUrl: qrUrl1 } = await generateTicketQR(regNum1, firstEvent._id, studentUser._id);
-    await Ticket.create({
-      ticketId: 'TKT-PS2026-A1',
-      event: firstEvent._id,
-      user: studentUser._id,
-      registration: reg1._id,
-      qrToken: qrToken1,
-      qrCodeDataUrl: qrUrl1,
-      status: 'ACTIVE',
-    });
-
-    // Sample Certificate for student from a previous event
-    const certId = 'BMSCE-CERT-2025-X892';
-    await Certificate.create({
-      certificateId: certId,
-      event: firstEvent._id,
-      user: studentUser._id,
-      type: 'WINNER',
-      recipientName: studentUser.name,
-      collegeName: 'BMS College of Engineering',
-      eventName: 'PhaseShift CodeSprint Championship',
-      issuedDate: new Date(Date.now() - 30 * 86400000),
-      signatories: [
-        { name: 'Dr. S. Muralidhara', designation: 'Principal, BMSCE' },
-        { name: 'Dr. B. Ravishankar', designation: 'Convener, Technical Events' }
-      ],
-      verificationUrl: `/verify-certificate?id=${certId}`
-    });
-
-    // Sample Points Transactions
-    await PointsTransaction.create({
-      user: studentUser._id,
-      points: 50,
-      action: 'WIN_COMPETITION',
-      description: 'First Prize - PhaseShift CodeSprint Championship',
-      event: firstEvent._id,
-      balanceAfter: 145,
-    });
-    await PointsTransaction.create({
-      user: studentUser._id,
-      points: 30,
-      action: 'PARTICIPATE_HACKATHON',
-      description: 'Completed 36hr Prototype at BMS HackFest',
-      balanceAfter: 95,
-    });
-    await PointsTransaction.create({
-      user: studentUser._id,
-      points: 10,
-      action: 'SIGNUP_BONUS',
-      description: 'Welcome Bonus on CampusNexa',
-      balanceAfter: 10,
-    });
-
-    // 7. Announcements
-    await Announcement.deleteMany({});
-    await Announcement.create({
-      title: 'PhaseShift 2026 Registrations are Now Live!',
-      content: 'Early bird access for PhaseShift 2026 technical competitions is officially opened. Check individual tracks and register early to reserve slots.',
-      priority: 'HIGH',
-      targetAudience: 'ALL',
-      createdByUser: adminUser._id,
-    });
-    await Announcement.create({
-      title: 'BMSCE UTSAV 2026 Auditions Commencing Next Week',
-      content: 'Dance, Music, and Drama forum preliminary auditions for UTSAV 2026 will be held at the Open Air Theatre from 4:30 PM onwards.',
-      priority: 'NORMAL',
-      targetAudience: 'BMSCE_STUDENTS',
-      createdByUser: facultyUser._id,
-    });
-
-    console.log('[Seed] Seeding completed successfully!');
+    console.log(`[Seed] Completed! Inserted ${createdCount} new BMSCE events across 6 categories (0 demo users created, existing records preserved).`);
   } catch (err) {
     console.error('[Seed Error]:', err);
+    throw err;
   }
 };
+
+const isDirectExecution =
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectExecution) {
+  seedData()
+    .then(async () => {
+      await prisma.$disconnect();
+      process.exit(0);
+    })
+    .catch(async () => {
+      await prisma.$disconnect();
+      process.exit(1);
+    });
+}

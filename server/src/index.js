@@ -41,6 +41,7 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'online',
+    database: 'MySQL (Prisma)',
     platform: 'CampusNexa - BMS College of Engineering',
     tagline: 'Connect. Create. Celebrate.',
     estd: 1946,
@@ -78,17 +79,19 @@ if (fs.existsSync(clientDist)) {
 // Error Handler
 app.use(errorHandler);
 
-// Connect to Database
-connectDB();
+// Connect strictly to MySQL and start server
+const startServer = async () => {
+  await connectDB();
 
-// Run local server only during development (Vercel handles production)
-if (process.env.NODE_ENV !== 'production') {
-  const PORT = process.env.PORT || 5000;
-  app.listen(PORT, () => {
-    console.log(`[CampusNexa Server] Running on http://localhost:${PORT}`);
-    console.log(`[BMS College of Engineering] Ecosystem active: Connect. Create. Celebrate.`);
-  });
-}
+  if (process.env.NODE_ENV !== 'production') {
+    const PORT = process.env.PORT || 5000;
+    app.listen(PORT, () => {
+      console.log(`[CampusNexa Server] Running on http://localhost:${PORT}`);
+      console.log(`[BMS College of Engineering] Ecosystem active: Connect. Create. Celebrate.`);
+    });
+  }
+};
 
-// Export the Express app for Vercel
+startServer();
+
 export default app;
