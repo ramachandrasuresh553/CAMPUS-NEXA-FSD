@@ -1,0 +1,26 @@
+{
+  "name": "campusnexa",
+  "version": "1.0.0",
+  "description": "CampusNexa - Centralized College Event & Campus Engagement Ecosystem for BMS College of Engineering (BMSCE)",
+  "private": true,
+  "scripts": {
+    "start": "node server/src/index.js",
+    "server": "node --watch server/src/index.js",
+    "client": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "seed": "node server/src/seeds/seed.js"
+  },
+  "keywords": [
+    "bmsce",
+    "campusnexa",
+    "college-events",
+    "react",
+    "vite",
+    "express",
+    "mongodb",
+    "qr-tickets",
+    "gamification"
+  ],
+  "author": "BMSCE",
+  "license": "ISC"
+}
